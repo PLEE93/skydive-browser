@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Skydive Browser Controller",
+  "version": "0.1.0",
+  "description": "Local Skydive side panel (trigger-word voice + SKYDIVE toggle) and CDP browser driver.",
+  "permissions": ["tabs", "activeTab", "scripting", "debugger", "storage", "sidePanel"],
+  "host_permissions": ["http://127.0.0.1:8765/*", "<all_urls>"],
+  "action": {"default_title": "Open Skydive Side Panel"},
+  "side_panel": {"default_path": "panel.html"},
+  "background": {"service_worker": "background.js"}
+}

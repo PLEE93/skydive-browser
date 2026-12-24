@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Skydive</title>
+<style>
+  body{margin:0;background:#0a0f1a;color:#c8d2dc;font:13px/1.45 system-ui,sans-serif;display:flex;flex-direction:column;height:100vh}
+  header{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid #1d2a3a;background:#0e1524}
+  header strong{letter-spacing:.08em;color:#4de8e0;margin-right:auto}
+  button{background:#142033;color:#c8d2dc;border:1px solid #2b3f57;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:600}
+  #skydive-toggle[data-active="1"]{background:rgba(77,232,224,.18);color:#4de8e0;border-color:#4de8e0}
+  main{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;gap:6px;padding:10px;border-top:1px solid #1d2a3a;background:#0e1524}
+  input,select{background:#0a0f1a;color:#e6eef6;border:1px solid #2b3f57;border-radius:6px;padding:6px 8px}
+  #task-input{flex:1}
+  pre{margin:0;white-space:pre-wrap;font:11px/1.4 ui-monospace,monospace;background:#0e1626;padding:8px;border-radius:6px;border:1px solid #1d2a3a}
+</style></head><body>
+<header>
+  <strong>SKYDIVE</strong>
+  <select id="model-select" title="Execution model">
+    <option value="glm-5.3-flash">glm-5.3-flash</option>
+    <option value="glm-5.4">glm-5.4</option>
+    <option value="gpt-4o">gpt-4o</option>
+  </select>
+  <button id="skydive-toggle" data-active="0">SKYDIVE</button>
+</header>
+<main id="log"><pre>Toggle SKYDIVE ON, then type or dictate (say "send" to trigger).</pre></main>
+<div class="row">
+  <button id="mic-btn" title="Trigger-word dictation (no realtime TTS/STT)">MIC</button>
+  <input id="task-input" placeholder="Tell Skydive what to do in this tab..." />
+  <button id="send-btn">RUN</button>
+</div>
+<script src="panel.js"></script>
+</body></html>
