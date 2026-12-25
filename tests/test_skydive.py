@@ -77,3 +77,22 @@ def test_local_bridge_skydive_toggle_revision():
     assert c_conflict == 409
     c2, s2 = set_mode(False, expected_revision=s1["revision"])
     assert c2 == 200 and s2["enabled"] is False
+
+
+def test_bridge_stop_and_approval_flow():
+    import skydive.server as srv
+    code, st = srv.set_mode(True)
+    assert code == 200 and st["enabled"] is True
+    srv._PENDING_APPROVAL = {
+        "run_id": "sky_test1",
+        "action_type": "click",
+        "target_label": "Submit Payment",
+        "reason": "destructive/external action",
+    }
+    state = srv.get_mode()
+    assert state["pending_approval"]["target_label"] == "Submit Payment"
+    code, res = srv.resolve_approval("approve")
+    assert code == 200 and res["decision"] == "approve"
+    assert srv.get_mode()["pending_approval"] is None
+    stop_res = srv.request_stop()
+    assert stop_res["ok"] is True and stop_res["run_state"]["status"] == "cancelled"

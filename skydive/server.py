@@ -2,8 +2,10 @@
 
 Binds strictly to 127.0.0.1 (never exposed to the internet).
 Endpoints:
-  GET  /api/skydive        -> current {enabled, revision}
+  GET  /api/skydive        -> current {enabled, revision, run_state, pending_approval}
   POST /api/skydive        -> toggle {enabled, revision?} (409 on conflict)
+  POST /api/stop           -> request immediate cancel of active run & clear pending approval
+  POST /api/approve        -> one-tap {decision: "approve"|"deny"} for Decision-2 paused action
   POST /api/command        -> enqueue browser command for Chrome extension & wait for result
   GET  /api/ext/next       -> Chrome extension long-poll for next queued command
   POST /api/ext/result     -> Chrome extension posts command result
@@ -13,7 +15,6 @@ from __future__ import annotations
 
 import http.server
 import json
-import os
 import queue
 import threading
 import time
@@ -23,7 +24,16 @@ from typing import Any, Dict, Optional
 from skydive.engine import SkydiveEngine
 
 _LOCK = threading.Lock()
-_STATE = {"enabled": False, "revision": 0, "updated_at": 0.0}
+_STATE: Dict[str, Any] = {"enabled": False, "revision": 0, "updated_at": 0.0}
+_RUN_STATE: Dict[str, Any] = {
+    "active": False,
+    "run_id": "",
+    "task": "",
+    "status": "idle",
+    "cancel_requested": False,
+    "updated_at": 0.0,
+}
+_PENDING_APPROVAL: Optional[Dict[str, Any]] = None
 _CMD_QUEUE: "queue.Queue[Dict[str, Any]]" = queue.Queue()
 _RESULTS: Dict[str, Dict[str, Any]] = {}
 _WAITERS: Dict[str, threading.Event] = {}
@@ -31,7 +41,11 @@ _WAITERS: Dict[str, threading.Event] = {}
 
 def get_mode() -> Dict[str, Any]:
     with _LOCK:
-        return dict(_STATE)
+        return {
+            **_STATE,
+            "run_state": dict(_RUN_STATE),
+            "pending_approval": dict(_PENDING_APPROVAL) if _PENDING_APPROVAL else None,
+        }
 
 
 def set_mode(enabled: bool, expected_revision: Optional[int] = None) -> tuple[int, Dict[str, Any]]:
@@ -41,7 +55,37 @@ def set_mode(enabled: bool, expected_revision: Optional[int] = None) -> tuple[in
         _STATE["enabled"] = bool(enabled)
         _STATE["revision"] += 1
         _STATE["updated_at"] = round(time.time(), 3)
-        return 200, dict(_STATE)
+        return 200, {
+            **_STATE,
+            "run_state": dict(_RUN_STATE),
+            "pending_approval": dict(_PENDING_APPROVAL) if _PENDING_APPROVAL else None,
+        }
+
+
+def request_stop() -> Dict[str, Any]:
+    global _PENDING_APPROVAL
+    with _LOCK:
+        _RUN_STATE["cancel_requested"] = True
+        _RUN_STATE["active"] = False
+        _RUN_STATE["status"] = "cancelled"
+        _RUN_STATE["updated_at"] = round(time.time(), 3)
+        _PENDING_APPROVAL = None
+        return {"ok": True, "run_state": dict(_RUN_STATE), "pending_approval": None}
+
+
+def resolve_approval(decision: str) -> tuple[int, Dict[str, Any]]:
+    global _PENDING_APPROVAL
+    dec = str(decision or "").strip().lower()
+    if dec not in ("approve", "deny"):
+        return 400, {"error": "decision must be 'approve' or 'deny'"}
+    with _LOCK:
+        pending = dict(_PENDING_APPROVAL) if _PENDING_APPROVAL else None
+        if not pending:
+            return 404, {"error": "no_pending_approval"}
+        _PENDING_APPROVAL = None
+        _RUN_STATE["status"] = "approved" if dec == "approve" else "denied"
+        _RUN_STATE["updated_at"] = round(time.time(), 3)
+    return 200, {"ok": True, "decision": dec, "resolved": pending, "run_state": dict(_RUN_STATE)}
 
 
 class BridgeHandler(http.server.BaseHTTPRequestHandler):
@@ -73,6 +117,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         self._send(404, {"error": "not_found"})
 
     def do_POST(self) -> None:
+        global _PENDING_APPROVAL
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
@@ -87,6 +132,15 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
                 return
             code, st = set_mode(bool(body["enabled"]), body.get("revision"))
             self._send(code, st)
+            return
+
+        if self.path.startswith("/api/stop"):
+            self._send(200, request_stop())
+            return
+
+        if self.path.startswith("/api/approve"):
+            code, res = resolve_approval(body.get("decision", ""))
+            self._send(code, res)
             return
 
         if self.path.startswith("/api/ext/result"):
@@ -123,6 +177,17 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             if not task:
                 self._send(400, {"error": "task required"})
                 return
+            run_id = f"sky_{uuid.uuid4().hex[:10]}"
+            with _LOCK:
+                _RUN_STATE.update({
+                    "active": True,
+                    "run_id": run_id,
+                    "task": task[:160],
+                    "status": "running",
+                    "cancel_requested": False,
+                    "updated_at": round(time.time(), 3),
+                })
+                _PENDING_APPROVAL = None
             eng = SkydiveEngine(
                 execution_model=str(body.get("model") or "glm-5.3-flash"),
                 driver_type=driver_type,
@@ -131,6 +196,24 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             )
             try:
                 res = eng.run(task=task, start_url=body.get("url") or None, max_steps=int(body.get("max_steps") or 10))
+                summary = res.get("summary") or {}
+                final_status = str(summary.get("status") or "completed")
+                with _LOCK:
+                    _RUN_STATE.update({
+                        "active": False,
+                        "status": final_status,
+                        "updated_at": round(time.time(), 3),
+                    })
+                    if final_status == "needs_approval":
+                        fo = res.get("final_output") or {}
+                        ctrl = fo.get("matched_control") or {}
+                        prop = fo.get("proposed_step") or {}
+                        _PENDING_APPROVAL = {
+                            "run_id": run_id,
+                            "action_type": prop.get("action_type") or "click",
+                            "target_label": ctrl.get("label") or prop.get("target_hint") or "target",
+                            "reason": fo.get("reason") or "Decision 2 flagged risky/external action",
+                        }
                 self._send(200, res)
             finally:
                 eng.close()

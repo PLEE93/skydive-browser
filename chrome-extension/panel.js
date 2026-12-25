@@ -6,6 +6,14 @@ const taskInput = document.getElementById("task-input");
 const sendBtn = document.getElementById("send-btn");
 const micBtn = document.getElementById("mic-btn");
 const logEl = document.getElementById("log");
+const liveBar = document.getElementById("live-bar");
+const liveDot = document.getElementById("live-dot");
+const liveStatus = document.getElementById("live-status");
+const stopBtn = document.getElementById("stop-btn");
+const approvalCard = document.getElementById("approval-card");
+const approvalText = document.getElementById("approval-text");
+const approveBtn = document.getElementById("approve-btn");
+const denyBtn = document.getElementById("deny-btn");
 
 let rev = null;
 let enabled = false;
@@ -17,16 +25,31 @@ function appendLog(text) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
-function paint(on) {
-  enabled = !!on;
+function paint(state) {
+  enabled = !!(state && state.enabled);
   toggleBtn.setAttribute("data-active", enabled ? "1" : "0");
   toggleBtn.textContent = enabled ? "SKYDIVE ON" : "SKYDIVE";
+  liveBar.classList.toggle("visible", enabled);
+  if (!enabled) return;
+
+  const rs = (state && state.run_state) || {};
+  const appr = (state && state.pending_approval) || null;
+  stopBtn.style.display = rs.active ? "inline-block" : "none";
+  liveDot.classList.toggle("paused", !!appr);
+  if (appr) {
+    liveStatus.textContent = "Paused: approval required";
+    approvalText.textContent = `${appr.action_type || "click"} "${appr.target_label || "target"}" — ${appr.reason || "risky action"}`;
+    approvalCard.classList.add("visible");
+  } else {
+    approvalCard.classList.remove("visible");
+    liveStatus.textContent = rs.active ? `Working: ${rs.task || "running"}` : "Ready on active tab";
+  }
 }
 
 async function sync() {
   try {
     const r = await fetch(`${BRIDGE}/api/skydive`);
-    if (r.ok) { const d = await r.json(); rev = d.revision; paint(d.enabled); }
+    if (r.ok) { const d = await r.json(); rev = d.revision; paint(d); }
   } catch (_) {}
 }
 
@@ -36,8 +59,28 @@ toggleBtn.addEventListener("click", async () => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled: !enabled, revision: rev })
   });
-  if (r.ok) { const d = await r.json(); rev = d.revision; paint(d.enabled); }
+  if (r.ok) { const d = await r.json(); rev = d.revision; paint(d); }
 });
+
+stopBtn.addEventListener("click", async () => {
+  await fetch(`${BRIDGE}/api/stop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  appendLog("[STOP requested]");
+  sync();
+});
+
+async function sendApproval(decision) {
+  const r = await fetch(`${BRIDGE}/api/approve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decision })
+  });
+  const d = await r.json();
+  appendLog(`[${decision.toUpperCase()}] ${JSON.stringify(d)}`);
+  sync();
+}
+
+approveBtn.addEventListener("click", () => sendApproval("approve"));
+denyBtn.addEventListener("click", () => sendApproval("deny"));
 
 async function runTask() {
   const task = taskInput.value.trim();
@@ -51,6 +94,7 @@ async function runTask() {
   });
   const d = await r.json();
   appendLog(JSON.stringify(d.summary || d, null, 2));
+  sync();
 }
 
 sendBtn.addEventListener("click", runTask);
@@ -67,8 +111,8 @@ micBtn.addEventListener("click", () => {
   rec.interimResults = false;
   rec.onresult = (ev) => {
     const phrase = ev.results[ev.results.length - 1][0].transcript.trim();
-    if (/send$/i.test(phrase)) {
-      const cleaned = phrase.replace(/send$/i, "").trim();
+    if (/\bsend\b$/i.test(phrase)) {
+      const cleaned = phrase.replace(/\bsend\b$/i, "").trim();
       if (cleaned) taskInput.value = (taskInput.value + " " + cleaned).trim();
       runTask();
     } else {
@@ -80,3 +124,4 @@ micBtn.addEventListener("click", () => {
 });
 
 sync();
+setInterval(sync, 2500);

@@ -6,6 +6,17 @@
   header strong{letter-spacing:.08em;color:#4de8e0;margin-right:auto}
   button{background:#142033;color:#c8d2dc;border:1px solid #2b3f57;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:600}
   #skydive-toggle[data-active="1"]{background:rgba(77,232,224,.18);color:#4de8e0;border-color:#4de8e0}
+  #live-bar{display:none;flex-direction:column;gap:6px;padding:8px 10px;border-bottom:1px solid #1d2a3a;background:#0c1424;font-size:12px}
+  #live-bar.visible{display:flex}
+  .bar-row{display:flex;align-items:center;gap:8px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#4de8e0;flex-shrink:0}
+  .dot.paused{background:#f0a93a}
+  #stop-btn{display:none;background:rgba(240,90,90,.16);color:#ff8a8a;border-color:rgba(240,90,90,.45);padding:3px 8px;font-size:11px;margin-left:auto}
+  #approval-card{display:none;flex-direction:column;gap:6px;padding:8px;border-radius:6px;border:1px solid rgba(240,169,58,.45);background:rgba(240,169,58,.08)}
+  #approval-card.visible{display:flex}
+  .appr-actions{display:flex;gap:6px}
+  #approve-btn{background:rgba(34,211,163,.16);color:#22d3a3;border-color:#22d3a3}
+  #deny-btn{background:rgba(240,90,90,.14);color:#ff8a8a;border-color:rgba(240,90,90,.45)}
   main{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
   .row{display:flex;gap:6px;padding:10px;border-top:1px solid #1d2a3a;background:#0e1524}
   input,select{background:#0a0f1a;color:#e6eef6;border:1px solid #2b3f57;border-radius:6px;padding:6px 8px}
@@ -21,7 +32,21 @@
   </select>
   <button id="skydive-toggle" data-active="0">SKYDIVE</button>
 </header>
-<main id="log"><pre>Toggle SKYDIVE ON, then type or dictate (say "send" to trigger).</pre></main>
+<section id="live-bar">
+  <div class="bar-row">
+    <span id="live-dot" class="dot"></span>
+    <span id="live-status">Ready on active tab</span>
+    <button id="stop-btn">STOP</button>
+  </div>
+  <div id="approval-card">
+    <div id="approval-text">Paused for approval</div>
+    <div class="appr-actions">
+      <button id="approve-btn">APPROVE</button>
+      <button id="deny-btn">DENY</button>
+    </div>
+  </div>
+</section>
+<main id="log"><pre>Toggle SKYDIVE ON, then type or dictate (say "send" to trigger). Routine actions run automatically; risky actions pause for one-tap approval.</pre></main>
 <div class="row">
   <button id="mic-btn" title="Trigger-word dictation (no realtime TTS/STT)">MIC</button>
   <input id="task-input" placeholder="Tell Skydive what to do in this tab..." />
