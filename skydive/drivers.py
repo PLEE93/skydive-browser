@@ -8,7 +8,7 @@
 
 2. `ChromeExtensionDriver`:
    Drives the user's live Chrome browser via the local Skydive Chrome Extension channel
-   (`vo_browser` durable /data/voice-orchestrator/chrome-command-queue.jsonl), using
+   (local bridge command queue), using
    CDP `ax_snapshot` (preserving `snapshot_id`), `click_ref`, `type_ref`, `navigate`,
    `scroll`, `read`, `screenshot`, and optional Glass highlight feedback.
    100% compatible with installed extension v12.0.2 and v13.0.0.
