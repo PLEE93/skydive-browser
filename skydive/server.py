@@ -49,6 +49,7 @@ def get_mode() -> Dict[str, Any]:
 
 
 def set_mode(enabled: bool, expected_revision: Optional[int] = None) -> tuple[int, Dict[str, Any]]:
+    global _PENDING_APPROVAL
     with _LOCK:
         if expected_revision is not None:
             if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
@@ -58,6 +59,12 @@ def set_mode(enabled: bool, expected_revision: Optional[int] = None) -> tuple[in
         _STATE["enabled"] = bool(enabled)
         _STATE["revision"] += 1
         _STATE["updated_at"] = round(time.time(), 3)
+        if not _STATE["enabled"] and (_RUN_STATE.get("active") or _PENDING_APPROVAL is not None):
+            _RUN_STATE["cancel_requested"] = True
+            _RUN_STATE["active"] = False
+            _RUN_STATE["status"] = "cancelled"
+            _RUN_STATE["updated_at"] = _STATE["updated_at"]
+            _PENDING_APPROVAL = None
         return 200, {
             **_STATE,
             "run_state": dict(_RUN_STATE),

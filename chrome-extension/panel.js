@@ -17,6 +17,26 @@ const denyBtn = document.getElementById("deny-btn");
 
 let rev = null;
 let enabled = false;
+let stateEpoch = 0;
+let pollTimer = null;
+
+function ensurePolling() {
+  if (enabled && !pollTimer) {
+    pollTimer = setInterval(sync, 2500);
+  } else if (!enabled && pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function applySnapshot(d, reqEpoch) {
+  if (!d || typeof d !== "object") return;
+  if (typeof reqEpoch === "number" && reqEpoch < stateEpoch) return;
+  if (typeof d.revision === "number" && typeof rev === "number" && d.revision < rev) return;
+  if (typeof d.revision === "number") rev = d.revision;
+  paint(d);
+  ensurePolling();
+}
 
 function appendLog(text) {
   const pre = document.createElement("pre");
@@ -47,28 +67,33 @@ function paint(state) {
 }
 
 async function sync() {
+  const reqEpoch = stateEpoch;
   try {
     const r = await fetch(`${BRIDGE}/api/skydive`);
-    if (r.ok) { const d = await r.json(); rev = d.revision; paint(d); }
+    if (r.ok) { applySnapshot(await r.json(), reqEpoch); }
   } catch (_) {}
 }
 
 toggleBtn.addEventListener("click", async () => {
+  const reqEpoch = ++stateEpoch;
   const r = await fetch(`${BRIDGE}/api/skydive`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled: !enabled, revision: rev })
   });
-  if (r.ok) { const d = await r.json(); rev = d.revision; paint(d); }
+  if (r.ok) { applySnapshot(await r.json(), reqEpoch); }
+  else if (r.status === 409) { sync(); }
 });
 
 stopBtn.addEventListener("click", async () => {
+  const reqEpoch = ++stateEpoch;
   await fetch(`${BRIDGE}/api/stop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
   appendLog("[STOP requested]");
-  sync();
+  if (reqEpoch === stateEpoch) sync();
 });
 
 async function sendApproval(decision) {
+  const reqEpoch = ++stateEpoch;
   const r = await fetch(`${BRIDGE}/api/approve`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -76,7 +101,7 @@ async function sendApproval(decision) {
   });
   const d = await r.json();
   appendLog(`[${decision.toUpperCase()}] ${JSON.stringify(d)}`);
-  sync();
+  if (reqEpoch === stateEpoch) sync();
 }
 
 approveBtn.addEventListener("click", () => sendApproval("approve"));
@@ -124,4 +149,3 @@ micBtn.addEventListener("click", () => {
 });
 
 sync();
-setInterval(sync, 2500);
