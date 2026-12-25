@@ -96,3 +96,11 @@ def test_bridge_stop_and_approval_flow():
     assert srv.get_mode()["pending_approval"] is None
     stop_res = srv.request_stop()
     assert stop_res["ok"] is True and stop_res["run_state"]["status"] == "cancelled"
+
+
+def test_bridge_strict_revision_validation():
+    from skydive import server as srv
+    code, st = srv.set_mode(True, expected_revision="not-an-int")
+    assert code == 400
+    code2, _ = srv.set_mode(True, expected_revision=True)
+    assert code2 == 400

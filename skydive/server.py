@@ -50,8 +50,11 @@ def get_mode() -> Dict[str, Any]:
 
 def set_mode(enabled: bool, expected_revision: Optional[int] = None) -> tuple[int, Dict[str, Any]]:
     with _LOCK:
-        if expected_revision is not None and int(expected_revision) != _STATE["revision"]:
-            return 409, {"error": "revision_conflict", **_STATE}
+        if expected_revision is not None:
+            if isinstance(expected_revision, bool) or not isinstance(expected_revision, int):
+                return 400, {"error": "revision must be an integer", **_STATE}
+            if expected_revision != _STATE["revision"]:
+                return 409, {"error": "revision_conflict", **_STATE}
         _STATE["enabled"] = bool(enabled)
         _STATE["revision"] += 1
         _STATE["updated_at"] = round(time.time(), 3)
@@ -125,12 +128,15 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             self._send(400, {"error": "invalid_json"})
             return
+        if not isinstance(body, dict):
+            self._send(400, {"error": "json object required"})
+            return
 
         if self.path.startswith("/api/skydive"):
-            if "enabled" not in body:
+            if "enabled" not in body or not isinstance(body["enabled"], bool):
                 self._send(400, {"error": "enabled boolean required"})
                 return
-            code, st = set_mode(bool(body["enabled"]), body.get("revision"))
+            code, st = set_mode(body["enabled"], body.get("revision"))
             self._send(code, st)
             return
 
