@@ -143,6 +143,9 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
             if "enabled" not in body or not isinstance(body["enabled"], bool):
                 self._send(400, {"error": "enabled boolean required"})
                 return
+            if "revision" in body and (body["revision"] is None or isinstance(body["revision"], bool) or not isinstance(body["revision"], int)):
+                self._send(400, {"error": "revision must be an integer"})
+                return
             code, st = set_mode(body["enabled"], body.get("revision"))
             self._send(code, st)
             return
